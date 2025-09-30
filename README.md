@@ -1,3 +1,5 @@
+🌐 [English Version](README.en.md) | [中文版](README.md)
+
 # 🐧 dong - Mac 终端专用 SSH 主机管理脚本
 
 这是为 **Mac 用户** 打造的 Bash 工具脚本，用于统一管理和快速连接多个 SSH 主机。  
