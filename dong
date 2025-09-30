@@ -1,0 +1,201 @@
+#!/bin/bash
+export LANG=zh_CN.UTF-8
+export LC_ALL=zh_CN.UTF-8
+
+CONFIG_FILE="$HOME/.ssh/config"
+EDITOR_CMD="${EDITOR:-vim}"
+
+# 颜色定义
+RED=$'\033[0;31m'
+GREEN=$'\033[0;32m'
+YELLOW=$'\033[1;33m'
+BLUE=$'\033[0;34m'
+CYAN=$'\033[1;36m'
+NC=$'\033[0m'
+
+# 转换 YYYY-MM-DD 到时间戳（兼容 GNU/BSD）
+to_timestamp(){
+  date -d "$1" +%s 2>/dev/null || date -j -f "%Y-%m-%d" "$1" +%s
+}
+
+# 旧到期日 +1 个月，返回新日期（YYYY-MM-DD）
+renew_date(){
+  date -d "$1 +1 month" +%Y-%m-%d 2>/dev/null || date -j -v+1m -f "%Y-%m-%d" "$1" +%Y-%m-%d
+}
+
+# 打印 Logo
+show_logo(){
+  clear
+  printf "%b" "${CYAN}"
+  cat << 'EOF'
+       _______________________________
+      |                               |
+      |        超级核心数据中心        |
+      |_______________________________|
+      |  _________________________  |
+      | |                         | |
+      | |  ┌───────────────┐      | |
+      | |  │  LiuXueDong   │     | |
+      | |  └───────────────┘      | |
+      | |_________________________| |
+      _______________________________
+EOF
+  printf "%b
+" "${NC}"
+}
+
+# 解析配置文件，填充全局数组
+parse_config(){
+  HOSTS=() ALIAS=() STARTS=() EXPIRES=() FEES=() HOSTNAMES=() USERS=()
+  local pending_alias="" pending_start="" pending_expire="" pending_fee=""
+  local idx=-1
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [[ "$line" =~ ^#\ *月租[:：]([0-9]+) ]]; then
+      pending_fee="${BASH_REMATCH[1]}元"
+    elif [[ "$line" =~ ^#\ *([0-9]{8})-([0-9]{8}) ]]; then
+      s8="${BASH_REMATCH[1]}" e8="${BASH_REMATCH[2]}"
+      pending_start="${s8:0:4}-${s8:4:2}-${s8:6:2}"
+      pending_expire="${e8:0:4}-${e8:4:2}-${e8:6:2}"
+    elif [[ "$line" =~ ^#\ *([^0-9].+) ]]; then
+      pending_alias="${BASH_REMATCH[1]}"
+    elif [[ "$line" =~ ^Host[[:space:]]+(.+) ]]; then
+      idx=$((idx+1))
+      HOSTS[idx]="${BASH_REMATCH[1]}"
+      ALIAS[idx]="$pending_alias"
+      STARTS[idx]="$pending_start"
+      EXPIRES[idx]="$pending_expire"
+      FEES[idx]="$pending_fee"
+      HOSTNAMES[idx]="" USERS[idx]=""
+      pending_alias="" pending_start="" pending_expire="" pending_fee=""
+    elif [[ "$line" =~ ^[[:space:]]*HostName[[:space:]]+(.+) ]]; then
+      HOSTNAMES[idx]="${BASH_REMATCH[1]}"
+    elif [[ "$line" =~ ^[[:space:]]*User[[:space:]]+(.+) ]]; then
+      USERS[idx]="${BASH_REMATCH[1]}"
+    fi
+  done < "$CONFIG_FILE"
+}
+
+# 列表展示 SSH 主机（含备注、月租、开始/到期、剩余）
+show_hosts(){
+  parse_config
+  printf "\n%b\n\n" "${YELLOW}你的 SSH 主机列表如下：${NC}"
+  printf "%-5s %-30s %-25s %-8s %-12s %-12s %-8s %-8s\n" \
+         "ID" "Host(备注)" "HostName" "User" "Start" "Expire" "Fee" "剩余"
+  printf '%0.s-' {1..115}; echo
+  for i in "${!HOSTS[@]}"; do
+    local bg=$(( i % 2 == 0 ? 235 : 236 ))
+    printf "%b" "\033[48;5;${bg}m"
+    local h="${HOSTS[i]}" a="${ALIAS[i]}" hn="${HOSTNAMES[i]}" us="${USERS[i]}"
+    local st="${STARTS[i]}" ex="${EXPIRES[i]}" fee="${FEES[i]:---}"
+    [ -n "$a" ] && h="$h (${CYAN}${a}${NC})"
+    local now=$(date +%s) days="∞" ex_disp="$ex"
+    if [[ -n "$ex" ]]; then
+      local exp_ts=$(to_timestamp "$ex")
+      days=$(( (exp_ts - now) / 86400 ))
+      if [ "$days" -lt 0 ]; then
+        days="${RED}过期${NC}" ex_disp="${RED}${ex}${NC}"
+      elif [ "$days" -le 7 ]; then
+        days="${YELLOW}${days}天${NC}"
+      else
+        days="${GREEN}${days}天${NC}"
+      fi
+    fi
+    printf "%-5s %-30b %-25s %-8s %-12s %-12b %-8s %-8b" \
+           "$((i+1))" "$h" "$hn" "$us" "$st" "$ex_disp" "$fee" "$days"
+    printf "%b\n" "\033[0m"
+  done
+  echo
+}
+
+# 详细信息展示
+show_hosts_detailed(){
+  parse_config
+  printf "\n%b\n\n" "${YELLOW}SSH 主机详细信息如下：${NC}"
+  for i in "${!HOSTS[@]}"; do
+    printf "${CYAN}Host:${NC} %s\n" "${HOSTS[i]}"
+    [ -n "${ALIAS[i]}" ] && printf "  ${YELLOW}备注:${NC} %s\n" "${ALIAS[i]}"
+    [ -n "${HOSTNAMES[i]}" ] && printf "  ${GREEN}HostName:${NC} %s\n" "${HOSTNAMES[i]}"
+    [ -n "${USERS[i]}" ] && printf "  ${GREEN}User:${NC} %s\n" "${USERS[i]}"
+    [ -n "${STARTS[i]}" ] && printf "  ${GREEN}Start:${NC} %s\n" "${STARTS[i]}"
+    if [[ -n "${EXPIRES[i]}" ]]; then
+      local exp_ts=$(to_timestamp "${EXPIRES[i]}") now=$(date +%s)
+      local days=$(( (exp_ts - now) / 86400 ))
+      printf "  ${GREEN}Expire:${NC} %s (%d天剩余)\n" "${EXPIRES[i]}" "$days"
+    fi
+    [ -n "${FEES[i]}" ] && printf "  ${GREEN}Fee:${NC} %s\n" "${FEES[i]}"
+    echo
+  done
+}
+
+# SSH 连接
+ssh_connect(){
+  parse_config
+  local input="$1" host=""
+  if [[ "$input" =~ ^[0-9]+$ ]]; then
+    host="${HOSTS[input-1]}"
+  else
+    host="$input"
+  fi
+  echo -e "${BLUE}正在连接 ${host}${NC}..."
+  # 在子 shell 里先取消本地的 LANG/LC_ALL，再执行 ssh
+  # (unset LANG LC_ALL; ssh "$host")
+  (unset LANG LC_ALL; ssh -o PermitLocalCommand=yes -o LocalCommand="echo -e '${GREEN}已成功连接 ${host} 服务器${NC}'" "$host")
+}
+
+
+# 续期逻辑
+renew_host(){
+  parse_config
+  local input="$1" idx host
+  if [[ "$input" =~ ^[0-9]+$ ]]; then
+    idx=$((input-1)); host="${HOSTS[idx]}"
+  else
+    host="$input"
+    for j in "${!HOSTS[@]}"; do [[ "${HOSTS[j]}" == "$host" ]] && idx=$j; done
+  fi
+  local old_raw=${STARTS[idx]//-/}
+  local new_expire=$(renew_date "${STARTS[idx]}")
+  local new_raw=${new_expire//-/}
+  sed -i.bak -E "s|# *${old_raw}-[0-9]{8}|# ${old_raw}-${new_raw}|" "$CONFIG_FILE"
+  echo -e "${GREEN}${host} 已续期至 ${new_expire}${NC}"
+}
+
+# 编辑配置
+edit_config(){
+  echo -e "${CYAN}打开 SSH 配置文件：${CONFIG_FILE}${NC}"
+  $EDITOR_CMD "${CONFIG_FILE}"
+}
+
+# 帮助信息
+show_info(){
+  echo -e "作者：刘学东"
+  echo -e "版本：2.1.0\n"
+  echo -e "${GREEN}dong - SSH 管理脚本${NC}\n"
+  echo -e "${YELLOW}可用命令：${NC}"
+  echo -e "  dong             # 列出 SSH 主机简要列表（含备注、月租、日期、剩余）"
+  echo -e "  dong i           # 列出 SSH 主机详细信息（含备注、月租、日期、剩余）"
+  echo -e "  dong r <主机|编号>    # 使用 Host 名或编号 SSH 连接"
+  echo -e "  dong renew <主机|编号>  # 一键续费一个月"
+  echo -e "  dong ii          # 编辑 SSH 配置文件(~/.ssh/config)"
+  echo -e "  dong pwd         # 显示脚本路径"
+  echo -e "  dong info        # 显示本帮助信息"
+}
+
+# 显示脚本路径
+show_script_path(){
+  echo -e "${BLUE}当前脚本路径：${NC}$(realpath "$0")"
+}
+
+# 主程序入口
+[ ! -f "$CONFIG_FILE" ] && { echo -e "${RED}错误：找不到 $CONFIG_FILE${NC}"; exit 1; }
+show_logo
+case "$1" in
+  "") show_hosts ;;
+  i) show_hosts_detailed ;;
+  ii) edit_config ;;
+  pwd) show_script_path ;;
+  r) ssh_connect "$2" ;;
+  renew) renew_host "$2" ;;
+  info) show_info ;;
+  *) echo -e "${RED}未知命令: $1${NC}"; exit 1 ;;
+esac
