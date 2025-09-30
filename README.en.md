@@ -6,7 +6,7 @@ This is a Bash script designed specifically **for Mac users** to manage and quic
 It requires **only the built-in macOS Terminal + ~/.ssh/config**, with no third-party software needed.  
 Lightweight, stable, and reliable.  
 
-Author: Liu Xuedong  
+Author: Dong  
 Email: 997177663@qq.com  
 
 ---
