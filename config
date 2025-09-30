@@ -1,0 +1,30 @@
+# NAS 服务器
+Host nas
+    HostName 192.168.3.11
+    User root
+    IdentityFile /Users/YouMac/ssh/rsa
+
+#  DongC10
+Host dong-centos
+    HostName 192.168.3.12
+    User root
+    IdentityFile /Users/YouMac/ssh/rsa
+
+# 月租:3000
+# 20250601-20251030
+# AliCloudHK
+Host dong-hk
+    HostName 1.2.3.4
+    User root
+    IdentityFile ~/.ssh/id_rsa
+
+# 跳板机（无限期）
+Host jump
+    HostName 5.6.7.8
+    User root
+
+# 全局心跳，防止掉线
+Host *
+    ServerAliveInterval 60
+    ServerAliveCountMax 5
+    TCPKeepAlive yes
